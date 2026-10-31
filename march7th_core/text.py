@@ -1,0 +1,75 @@
+from __future__ import annotations
+
+import re
+
+from nonebot.adapters.onebot.v11 import Message
+
+_CQ_PATTERN = re.compile(r"\[CQ:[^\]]+\]")
+_MARKDOWN_PATTERN = re.compile(r"[*_`#>]+")
+_FENCE_PATTERN = re.compile(r"```.*?(?:```|$)", re.DOTALL)
+_SPACE_PATTERN = re.compile(r"[ \t\u3000]+")
+_EMPTY_LINES_PATTERN = re.compile(r"\n{3,}")
+_SENTENCE_END = ("。", "！", "？", "…", "~", "～", "!", "?", ".")
+_CODE_LINE_PATTERN = re.compile(r"(?m)^\s{4,}\S.*$")
+
+
+def extract_text(message: Message) -> str:
+    parts: list[str] = []
+    for segment in message:
+        if segment.type == "text":
+            parts.append(str(segment.data.get("text", "")))
+        elif segment.type == "image":
+            parts.append("[图片]")
+    return "".join(parts).strip()
+
+
+def strip_cq(text: str) -> str:
+    return _CQ_PATTERN.sub("", text)
+
+
+def sanitize_input(text: str, max_chars: int) -> str:
+    cleaned = strip_cq(text)
+    cleaned = _SPACE_PATTERN.sub(" ", cleaned)
+    cleaned = _EMPTY_LINES_PATTERN.sub("\n", cleaned).strip()
+    if len(cleaned) > max_chars:
+        cleaned = cleaned[:max_chars].rstrip() + "…"
+    return cleaned
+
+
+def clean_reply(text: str, max_chars: int) -> str:
+    cleaned = strip_cq(text)
+    cleaned = _FENCE_PATTERN.sub("", cleaned)
+    cleaned = _CODE_LINE_PATTERN.sub("", cleaned)
+    cleaned = _MARKDOWN_PATTERN.sub("", cleaned)
+    cleaned = cleaned.replace("\r", "")
+    cleaned = _SPACE_PATTERN.sub(" ", cleaned)
+    cleaned = _EMPTY_LINES_PATTERN.sub("\n", cleaned).strip()
+    cleaned = re.sub(r"^(三月七[:：]\s*)", "", cleaned)
+    cleaned = cleaned.strip('"“”')
+    cleaned = re.sub(r"\n+", " ", cleaned).strip()
+    if len(cleaned) > max_chars:
+        cut = cleaned[:max_chars]
+        boundary = max(cut.rfind(char) for char in _SENTENCE_END)
+        if boundary >= max_chars * 0.6:
+            cut = cut[: boundary + 1]
+        cleaned = cut.rstrip() + "…"
+    return cleaned
+
+
+def split_reply(text: str, limit: int, max_chunks: int = 3) -> list[str]:
+    if len(text) <= limit:
+        return [text]
+    chunks: list[str] = []
+    rest = text
+    while len(rest) > limit and len(chunks) < max_chunks - 1:
+        window = rest[:limit]
+        boundary = max(window.rfind(char) for char in _SENTENCE_END)
+        if boundary < limit // 2:
+            boundary = limit - 1
+        chunks.append(rest[: boundary + 1].strip())
+        rest = rest[boundary + 1 :].strip()
+    if rest:
+        if len(rest) > limit:
+            rest = rest[: limit - 1].rstrip() + "…"
+        chunks.append(rest)
+    return [chunk for chunk in chunks if chunk]
