@@ -25,6 +25,7 @@ class CheckConfig(BaseModel):
     march7th_llm_base_url: str = "https://api.deepseek.com/v1"
     march7th_llm_model: str = "deepseek-chat"
     march7th_temperature: float = Field(default=0.95, ge=0, le=2)
+    march7th_enable_corpus: bool = True
     march7th_system_extra: str = ""
 
     @field_validator("march7th_llm_base_url")

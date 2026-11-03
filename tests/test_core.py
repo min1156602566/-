@@ -80,3 +80,13 @@ def test_split_reply_respects_limit() -> None:
 
 def test_split_reply_keeps_short_text_intact() -> None:
     assert split_reply("嘿嘿，我来啦！", 40) == ["嘿嘿，我来啦！"]
+
+
+def test_clean_reply_strips_emoji() -> None:
+    raw = "嘿嘿，今天也很开心呀😊🎉"
+    assert clean_reply(raw, 300) == "嘿嘿，今天也很开心呀"
+
+
+def test_system_prompt_always_has_brevity_reminder() -> None:
+    prompt = build_system_prompt()
+    assert "80 字以内" in prompt

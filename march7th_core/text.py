@@ -11,6 +11,14 @@ _SPACE_PATTERN = re.compile(r"[ \t\u3000]+")
 _EMPTY_LINES_PATTERN = re.compile(r"\n{3,}")
 _SENTENCE_END = ("。", "！", "？", "…", "~", "～", "!", "?", ".")
 _CODE_LINE_PATTERN = re.compile(r"(?m)^\s{4,}\S.*$")
+_EMOJI_PATTERN = re.compile(
+    "["
+    "\U0001F300-\U0001FAFF"
+    "\U00002600-\U000027BF"
+    "\U0001F000-\U0001F2FF"
+    "\U0000FE0F"
+    "]+"
+)
 
 
 def extract_text(message: Message) -> str:
@@ -45,6 +53,8 @@ def clean_reply(text: str, max_chars: int) -> str:
     cleaned = _SPACE_PATTERN.sub(" ", cleaned)
     cleaned = _EMPTY_LINES_PATTERN.sub("\n", cleaned).strip()
     cleaned = re.sub(r"^(三月七[:：]\s*)", "", cleaned)
+    cleaned = _EMOJI_PATTERN.sub("", cleaned)
+    cleaned = _SPACE_PATTERN.sub(" ", cleaned)
     cleaned = cleaned.strip('"“”')
     cleaned = re.sub(r"\n+", " ", cleaned).strip()
     if len(cleaned) > max_chars:

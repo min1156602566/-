@@ -18,7 +18,9 @@
 bot.py                       # NoneBot 入口
 march7th_core/               # 与框架解耦的核心逻辑
   config.py                  # 配置模型
-  persona.py                 # 三月七人设提示词
+  persona.py                 # 三月七人设提示词（含长夜月模式）
+  corpus.py                  # 语料库：日常台词、状态语音、剧情设定、长夜月
+  corpus_selector.py         # 按输入关键词与对话轮次挑选语料
   llm.py                     # OpenAI 兼容 LLM 客户端（重试、超时）
   memory.py                  # 会话记忆
   text.py                    # 文本清洗与分段
@@ -88,10 +90,24 @@ MARCH7TH_LLM_MODEL=deepseek-chat
 | `MARCH7TH_COOLDOWN_SECONDS` | `1.5` | 同一会话两次回复的最小间隔 |
 | `MARCH7TH_MAX_REPLY_CHARS` | `160` | 单条回复最长字符数 |
 | `MARCH7TH_MAX_INPUT_CHARS` | `500` | 单条输入最长字符数 |
+| `MARCH7TH_ENABLE_CORPUS` | `true` | 是否按输入检索语料并注入提示词 |
 | `MARCH7TH_ENABLE_GROUP` | `true` | 是否响应群聊 |
 | `MARCH7TH_ENABLE_PRIVATE` | `true` | 是否响应私聊 |
 | `MARCH7TH_TEMPERATURE` | `0.95` | 生成温度，越高越跳脱 |
 | `MARCH7TH_SYSTEM_EXTRA` | 空 | 追加到人设提示词末尾的额外要求 |
+
+## 语料库分层
+
+语料按可信度分层，按输入内容动态挑选，单次注入上限约 1100 字。
+
+| 层 | 内容 | 触发条件 |
+| --- | --- | --- |
+| 1 | 日常语音、初次见面、称呼、角色印象 | 关键词命中，未命中时退回风格锚点 |
+| 2 | 战斗语音、脆弱时刻台词 | 输入含孤独、危险、告别等情绪词 |
+| 3 | 角色故事、光锥文本、剧情设定 | 询问过去、记忆、拍照、同伴等话题 |
+| 4 | 长夜月语音与人格对峙 | 输入提到长夜月、翁法罗斯、永夜之帷 |
+
+长夜月模式会额外切换语气提示，回复后即回到常态，不会污染日常对话。
 
 ## 部署提示
 

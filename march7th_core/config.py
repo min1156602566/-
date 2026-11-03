@@ -12,6 +12,7 @@ class Config(BaseModel):
     march7th_enable_private: bool = True
     march7th_temperature: float = Field(default=0.95, ge=0, le=2)
     march7th_max_input_chars: int = Field(default=500, ge=20, le=4000)
+    march7th_enable_corpus: bool = True
     march7th_system_extra: str = ""
 
     @field_validator("march7th_llm_base_url")

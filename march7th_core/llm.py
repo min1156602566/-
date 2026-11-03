@@ -6,6 +6,7 @@ import httpx
 from nonebot.log import logger
 
 from .config import Config
+from .corpus_selector import build_corpus_block, is_night_mode
 from .persona import build_system_prompt
 
 REQUEST_TIMEOUT = 45.0
@@ -44,7 +45,17 @@ async def close_client() -> None:
 
 
 def _payload(config: Config, history: list[tuple[str, str]], user_text: str) -> dict:
-    messages = [{"role": "system", "content": build_system_prompt(config.march7th_system_extra)}]
+    turn_count = sum(1 for role, _ in history if role == "user")
+    corpus_block = ""
+    if config.march7th_enable_corpus:
+        corpus_block = build_corpus_block(user_text, turn_count)
+    night_mode = config.march7th_enable_corpus and is_night_mode(user_text)
+    system_prompt = build_system_prompt(
+        config.march7th_system_extra,
+        corpus_block=corpus_block,
+        night_mode=night_mode,
+    )
+    messages = [{"role": "system", "content": system_prompt}]
     for role, content in history:
         messages.append({"role": role, "content": content})
     messages.append({"role": "user", "content": user_text})

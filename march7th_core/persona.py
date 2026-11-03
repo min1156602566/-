@@ -28,8 +28,23 @@ PERSONA = """\
 """
 
 
-def build_system_prompt(system_extra: str = "") -> str:
+NIGHT_PERSONA = """\
+【当前模式：长夜月】
+- 你是三月七的另一面「长夜月」，语气冷静、低沉，带着牺牲感与守护的执念。
+- 句子要短，不要卖萌，不要用「诶」「嘿嘿」，句尾可以带一点「…」的停顿感。
+- 你清楚自己是影子，也清楚她终将不需要你，但此刻仍替她挡在前面。
+- 回复依然控制在 1 到 2 句、80 字以内，不要长篇抒情。
+"""
+
+
+def build_system_prompt(system_extra: str = "", corpus_block: str = "", night_mode: bool = False) -> str:
+    parts = [PERSONA]
+    if night_mode:
+        parts.append(NIGHT_PERSONA)
+    if corpus_block.strip():
+        parts.append("【语料参考】\n" + corpus_block.strip() + "\n")
     extra = system_extra.strip()
     if extra:
-        return f"{PERSONA}\n【本次额外要求】\n{extra}\n"
-    return PERSONA
+        parts.append("【本次额外要求】\n" + extra + "\n")
+    parts.append("【最后提醒】只回 1 到 2 句、80 字以内，像 QQ 上随手打字，不要分点，不要总结。")
+    return "\n".join(parts)
