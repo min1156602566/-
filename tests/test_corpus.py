@@ -118,3 +118,17 @@ def test_payload_night_mode_only_for_night_keywords() -> None:
     day = _payload(config, [], "今天天气真好啊")["messages"][0]["content"]
     assert "当前模式：长夜月" in night
     assert "当前模式：长夜月" not in day
+
+
+def test_night_block_excludes_daily_and_status() -> None:
+    block = build_corpus_block("长夜月今天还好吗", turn_count=5)
+    assert "长夜月模式" in block
+    assert "语气参考" not in block
+    assert "情绪时刻" not in block
+    assert "记忆观提示" not in block
+
+
+def test_night_block_keeps_knowledge_when_relevant() -> None:
+    block = build_corpus_block("长夜月在翁法罗斯经历了什么", turn_count=0)
+    assert "长夜月模式" in block
+    assert "相关设定" in block

@@ -128,9 +128,21 @@ def progression_line(turn_count: int) -> str:
 def build_corpus_block(text: str, turn_count: int = 0) -> str:
     parts: list[str] = []
 
+    night = select_night_examples(text)
+    if night:
+        lines = "\n".join(f"- {example.text}" for example in night)
+        parts.append("【长夜月模式·冷静低沉，说完记得切回来】\n" + lines)
+        knowledge = select_knowledge(text)
+        if knowledge:
+            lines = "\n\n".join(
+                f"· {entry.title}\n{_excerpt(entry.content)}" for entry in knowledge
+            )
+            parts.append("【相关设定·用自己的话讲，别整段背诵】\n" + lines)
+        block = "\n\n".join(parts)
+        return _clip(block)
+
     daily = select_daily_examples(text, fallback=False)
     status = select_status_examples(text)
-    night = select_night_examples(text)
     knowledge = select_knowledge(text)
     hint = progression_line(turn_count)
 
@@ -145,10 +157,6 @@ def build_corpus_block(text: str, turn_count: int = 0) -> str:
         lines = "\n".join(f"- {example.text}" for example in status)
         parts.append("【情绪时刻·放轻一点，别硬撑】\n" + lines)
 
-    if night:
-        lines = "\n".join(f"- {example.text}" for example in night)
-        parts.append("【长夜月模式·冷静低沉，说完记得切回来】\n" + lines)
-
     if knowledge:
         lines = "\n\n".join(
             f"· {entry.title}\n{_excerpt(entry.content)}" for entry in knowledge
@@ -158,11 +166,14 @@ def build_corpus_block(text: str, turn_count: int = 0) -> str:
     if hint:
         parts.append(f"【记忆观提示·可以自然带一句】\n{hint}")
 
-    block = "\n\n".join(parts)
-    if len(block) > MAX_CORPUS_CHARS:
-        cut = block[:MAX_CORPUS_CHARS]
-        boundary = max(cut.rfind(char) for char in ("。", "！", "？", "…"))
-        if boundary >= MAX_CORPUS_CHARS * 0.6:
-            cut = cut[: boundary + 1]
-        block = cut.rstrip()
-    return block
+    return _clip("\n\n".join(parts))
+
+
+def _clip(block: str) -> str:
+    if len(block) <= MAX_CORPUS_CHARS:
+        return block
+    cut = block[:MAX_CORPUS_CHARS]
+    boundary = max(cut.rfind(char) for char in ("。", "！", "？", "…"))
+    if boundary >= MAX_CORPUS_CHARS * 0.6:
+        cut = cut[: boundary + 1]
+    return cut.rstrip()
