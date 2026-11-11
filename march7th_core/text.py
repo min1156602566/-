@@ -11,6 +11,8 @@ _SPACE_PATTERN = re.compile(r"[ \t\u3000]+")
 _EMPTY_LINES_PATTERN = re.compile(r"\n{3,}")
 _SENTENCE_END = ("。", "！", "？", "…", "~", "～", "!", "?", ".")
 _CODE_LINE_PATTERN = re.compile(r"(?m)^\s{4,}\S.*$")
+_SPEAKER_PREFIX_PATTERN = re.compile(r"^[A-Za-z0-9_·]{1,16}[:：]\s*")
+_KNOWN_SPEAKER_NAMES = ("三月七", "小三月", "阿七", "三月", "冷面小粉龙", "小粉龙")
 _EMOJI_PATTERN = re.compile(
     "["
     "\U0001F300-\U0001FAFF"
@@ -44,6 +46,22 @@ def sanitize_input(text: str, max_chars: int) -> str:
     return cleaned
 
 
+def strip_speaker_prefix(text: str, names: tuple[str, ...] = ()) -> str:
+    """Remove a leading "someone:" label the model sometimes copies from chat logs."""
+    cleaned = text.lstrip()
+    for name in tuple(names) + _KNOWN_SPEAKER_NAMES:
+        if not name:
+            continue
+        for sep in (":", "："):
+            prefix = name + sep
+            if cleaned.startswith(prefix):
+                return cleaned[len(prefix) :].lstrip()
+    match = _SPEAKER_PREFIX_PATTERN.match(cleaned)
+    if match and len(cleaned) > match.end():
+        return cleaned[match.end() :].lstrip()
+    return cleaned
+
+
 def clean_reply(text: str, max_chars: int) -> str:
     cleaned = strip_cq(text)
     cleaned = _FENCE_PATTERN.sub("", cleaned)
@@ -52,7 +70,7 @@ def clean_reply(text: str, max_chars: int) -> str:
     cleaned = cleaned.replace("\r", "")
     cleaned = _SPACE_PATTERN.sub(" ", cleaned)
     cleaned = _EMPTY_LINES_PATTERN.sub("\n", cleaned).strip()
-    cleaned = re.sub(r"^(三月七[:：]\s*)", "", cleaned)
+    cleaned = strip_speaker_prefix(cleaned)
     cleaned = _EMOJI_PATTERN.sub("", cleaned)
     cleaned = _SPACE_PATTERN.sub(" ", cleaned)
     cleaned = cleaned.strip('"“”')
@@ -67,19 +85,6 @@ def clean_reply(text: str, max_chars: int) -> str:
 
 
 def split_reply(text: str, limit: int, max_chunks: int = 3) -> list[str]:
-    if len(text) <= limit:
-        return [text]
-    chunks: list[str] = []
-    rest = text
-    while len(rest) > limit and len(chunks) < max_chunks - 1:
-        window = rest[:limit]
-        boundary = max(window.rfind(char) for char in _SENTENCE_END)
-        if boundary < limit // 2:
-            boundary = limit - 1
-        chunks.append(rest[: boundary + 1].strip())
-        rest = rest[boundary + 1 :].strip()
-    if rest:
-        if len(rest) > limit:
-            rest = rest[: limit - 1].rstrip() + "…"
-        chunks.append(rest)
-    return [chunk for chunk in chunks if chunk]
+    from .decision import split_chunks
+
+    return split_chunks(text, max_chunks=max_chunks, limit=limit)

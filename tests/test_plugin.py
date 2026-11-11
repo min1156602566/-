@@ -3,7 +3,6 @@ from __future__ import annotations
 import time
 
 import pytest
-
 from nonebot.adapters.onebot.v11 import (
     GroupMessageEvent,
     Message,

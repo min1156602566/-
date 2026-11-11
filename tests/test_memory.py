@@ -44,3 +44,38 @@ def test_memory_lock_is_stable_per_key() -> None:
         assert memory.lock("x") is not lock_a
 
     asyncio.run(run())
+
+
+def test_group_activity_window_tracks_proactive_speaks() -> None:
+    from march7th_core.memory import GroupActivity
+
+    activity = GroupActivity(window_size=3)
+    for _ in range(3):
+        activity.record_message()
+        activity.record_speak()
+    assert activity.recent_speak_count() == 3
+    for _ in range(3):
+        activity.record_message()
+    assert activity.recent_speak_count() == 0
+
+
+def test_group_activity_question_streak() -> None:
+    from march7th_core.memory import GroupActivity
+
+    activity = GroupActivity()
+    activity.record_message()
+    activity.record_speak(asked_question=True)
+    assert activity.bot_question_streak == 1
+    activity.record_message()
+    activity.record_speak(asked_question=False)
+    assert activity.bot_question_streak == 0
+
+
+def test_group_activity_quiet_detection() -> None:
+    from march7th_core.memory import GroupActivity
+
+    activity = GroupActivity()
+    assert activity.is_quiet()
+    activity.record_message(now=1000.0)
+    assert activity.is_quiet(threshold_seconds=60, now=1030.0) is False
+    assert activity.is_quiet(threshold_seconds=60, now=1100.0) is True

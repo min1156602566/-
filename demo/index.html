@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>三月七 · 误入群聊</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --panel: #161b22;
+    --line: #21262d;
+    --text: #e6edf3;
+    --muted: #7d8590;
+    --npc: #21262d;
+    --march: #1f6feb;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    display: flex;
+    justify-content: center;
+    padding: 24px 16px 96px;
+  }
+  .phone {
+    width: 100%;
+    max-width: 460px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    min-height: 70vh;
+  }
+  header {
+    padding: 16px 18px;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .avatar {
+    width: 34px; height: 34px; border-radius: 50%;
+    background: linear-gradient(140deg, #6ea8fe, #a371f7);
+    display: grid; place-items: center;
+    font-size: 13px; font-weight: 700; color: #0d1117;
+  }
+  .title { font-size: 15px; font-weight: 600; }
+  .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .chat {
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    flex: 1;
+    overflow-y: auto;
+  }
+  .row { display: flex; flex-direction: column; gap: 5px; animation: in .28s ease both; }
+  .row.march { align-items: flex-end; }
+  .who { font-size: 12px; color: var(--muted); padding-left: 2px; }
+  .row.march .who { padding-right: 2px; }
+  .bubble {
+    max-width: 78%;
+    padding: 10px 13px;
+    border-radius: 14px;
+    font-size: 14.5px;
+    line-height: 1.62;
+    background: var(--npc);
+    word-break: break-word;
+  }
+  .row.march .bubble {
+    background: var(--march);
+    color: #fff;
+    border-bottom-right-radius: 5px;
+  }
+  .bubble.sys {
+    max-width: 100%;
+    align-self: center;
+    background: transparent;
+    color: var(--muted);
+    font-size: 12px;
+    padding: 2px 0;
+  }
+  @keyframes in {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: none; }
+  }
+  footer {
+    padding: 12px 18px;
+    border-top: 1px solid var(--line);
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .bar {
+    flex: 1;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 9px 12px;
+  }
+  .replay {
+    position: fixed;
+    left: 50%;
+    bottom: 18px;
+    transform: translateX(-50%);
+    background: #21262d;
+    border: 1px solid var(--line);
+    color: var(--text);
+    padding: 10px 18px;
+    border-radius: 999px;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .replay:hover { border-color: #3d444d; }
+</style>
+</head>
+<body>
+<div class="phone">
+  <header>
+    <div class="avatar">群</div>
+    <div>
+      <div class="title">周末去哪儿拍照</div>
+      <div class="sub" id="sub">群成员 39 人</div>
+    </div>
+  </header>
+  <div class="chat" id="chat"></div>
+  <footer><div class="bar">说点什么...</div></footer>
+</div>
+<button class="replay" id="replay">重播</button>
+<script>
+const CAST = {
+  "阿黎": "群管理",
+  "橘猫不加糖": "群员",
+  "半糖去冰": "群员",
+  "老周": "群员",
+  "三月七": "你",
+};
+let timer = null;
+
+async function load() {
+  const res = await fetch("group_chat.json", { cache: "no-store" });
+  return res.json();
+}
+
+function bubble(row) {
+  const el = document.createElement("div");
+  const isSys = row.speaker === "system";
+  el.className = "row" + (row.speaker === "三月七" ? " march" : "") + (isSys ? " sys" : "");
+  if (isSys) {
+    const sys = document.createElement("div");
+    sys.className = "bubble sys";
+    sys.textContent = row.text;
+    el.appendChild(sys);
+    return el;
+  }
+  const who = document.createElement("div");
+  who.className = "who";
+  who.textContent = CAST[row.speaker] ? row.speaker + " · " + CAST[row.speaker] : row.speaker;
+  const body = document.createElement("div");
+  body.className = "bubble";
+  body.textContent = row.text;
+  el.appendChild(who);
+  el.appendChild(body);
+  return el;
+}
+
+async function play() {
+  clearTimeout(timer);
+  const data = await load();
+  const chat = document.getElementById("chat");
+  chat.innerHTML = "";
+  document.getElementById("sub").textContent = "群成员 39 人 · 正在输入";
+  let i = 0;
+  const step = () => {
+    if (i >= data.lines.length) {
+      document.getElementById("sub").textContent = "群成员 39 人";
+      return;
+    }
+    const row = data.lines[i++];
+    chat.appendChild(bubble(row));
+    chat.scrollTop = chat.scrollHeight;
+    const isSys = row.speaker === "system";
+    const delay = isSys ? 600 : 900 + Math.min(row.text.length * 22, 1200);
+    timer = setTimeout(step, delay);
+  };
+  step();
+}
+
+document.getElementById("replay").addEventListener("click", play);
+play();
+</script>
+</body>
+</html>

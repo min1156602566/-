@@ -5,8 +5,11 @@
 ## 功能
 
 - 三月七人设陪聊，回复短、口语化，符合 QQ 聊天节奏
+- 群聊默认沉默窥屏，被 @、被叫名字或话题命中兴趣时才开口
+- 发完一条短句会按打字速度延迟，必要时拆成最多三条，模拟真人节奏
+- 回复生成后做风格校验：太长、分点、总结、客服式祝福会被打回重写
+- 记忆按 Member / Group / Self / Transient 四作用域隔离，亲近语气不泛化到陌生人
 - 每个会话保留最近若干轮上下文，超出自动遗忘
-- 群聊 @ 触发、名字前缀触发，私聊直接触发
 - 发送「重置对话」清空当前会话记忆
 - 戳一戳有反馈
 - 全局冷却、输入清洗、回复长度限制，避免刷屏和上下文膨胀
@@ -21,8 +24,11 @@ march7th_core/               # 与框架解耦的核心逻辑
   persona.py                 # 三月七人设提示词（含长夜月模式）
   corpus.py                  # 语料库：日常台词、状态语音、剧情设定、长夜月
   corpus_selector.py         # 按输入关键词与对话轮次挑选语料
+  scenario.py                # 群聊模拟：设定、群成员、台词节拍与自检
+  scopes.py                  # Member/Group/Self/Transient 四作用域记忆与关系层级
+  decision.py                # 发言决策、风格校验、拆条与延迟
   llm.py                     # OpenAI 兼容 LLM 客户端（重试、超时）
-  memory.py                  # 会话记忆
+  memory.py                  # 会话历史与群活跃窗口
   text.py                    # 文本清洗与分段
 src/plugins/march7th/        # NoneBot 插件
 tests/                       # 单元测试与事件级集成测试
@@ -96,13 +102,28 @@ MARCH7TH_LLM_MODEL=deepseek-chat
 | `MARCH7TH_LLM_MODEL` | `deepseek-chat` | 模型名 |
 | `MARCH7TH_MAX_HISTORY_TURNS` | `8` | 每个会话保留的对话轮数，0 表示不记上下文 |
 | `MARCH7TH_COOLDOWN_SECONDS` | `1.5` | 同一会话两次回复的最小间隔 |
-| `MARCH7TH_MAX_REPLY_CHARS` | `160` | 单条回复最长字符数 |
+| `MARCH7TH_MAX_REPLY_CHARS` | `40` | 整段回复最长字符数 |
 | `MARCH7TH_MAX_INPUT_CHARS` | `500` | 单条输入最长字符数 |
 | `MARCH7TH_ENABLE_CORPUS` | `true` | 是否按输入检索语料并注入提示词 |
 | `MARCH7TH_ENABLE_GROUP` | `true` | 是否响应群聊 |
 | `MARCH7TH_ENABLE_PRIVATE` | `true` | 是否响应私聊 |
 | `MARCH7TH_TEMPERATURE` | `0.95` | 生成温度，越高越跳脱 |
 | `MARCH7TH_SYSTEM_EXTRA` | 空 | 追加到人设提示词末尾的额外要求 |
+| `MARCH7TH_GROUP_SILENCE` | `true` | 群聊未被点名时也走发言决策（默认沉默） |
+| `MARCH7TH_MEMORY_ENABLED` | `true` | 是否启用四作用域记忆与上下文注入 |
+| `MARCH7TH_STYLE_RETRY` | `1` | 风格校验不通过时的重写次数 |
+| `MARCH7TH_STYLE_MAX_SINGLE_CHARS` | `20` | 单条消息字符上限 |
+| `MARCH7TH_STYLE_MAX_CHUNKS` | `3` | 单次回复最多拆成几条 |
+| `MARCH7TH_CHUNK_DELAY_MIN` / `MAX` | `0.8` / `2.0` | 拆条之间的随机延迟范围（秒） |
+| `MARCH7TH_TYPING_CHARS_PER_SECOND` | `3.0` | 打字速度，用于计算发送前延迟 |
+| `MARCH7TH_READ_DELAY_SECONDS` | `2.0` | 看到消息后的基础停顿 |
+| `MARCH7TH_PACING_ENABLED` | `true` | 是否启用发送延迟与拆条间隔（测试中关闭） |
+| `MARCH7TH_FOLLOW_WINDOW_SECONDS` | `180` | 说过话后多久内算「还在对话中」 |
+| `MARCH7TH_PROACTIVE_WINDOW` | `20` | 主动开口冷却的滑动窗口大小 |
+| `MARCH7TH_PROACTIVE_LIMIT` | `3` | 窗口内最多主动开口次数 |
+| `MARCH7TH_CLOSE_PEERS` | 空 | 逗号分隔的 QQ 号，标记为 close 关系 |
+| `MARCH7TH_FAMILIAR_PEERS` | 空 | 逗号分隔的 QQ 号，标记为 familiar 关系 |
+| `MARCH7TH_KNOWN_PEERS` | 空 | 逗号分隔的 QQ 号，标记为 known 关系 |
 
 ## 语料库分层
 
@@ -117,8 +138,43 @@ MARCH7TH_LLM_MODEL=deepseek-chat
 
 长夜月模式会额外切换语气提示，回复后即回到常态，不会污染日常对话。
 
+## 群聊行为与记忆隔离
+
+群聊默认是窥屏状态。只有三种情况会开口：
+
+1. 被 @，或被叫「三月七 / 小三月 / 阿七 / 三月」。
+2. 最近 3 分钟内说过话，且有人接着聊或命中兴趣关键词（拍照、相机、过去、星星、果汁、列车、六相冰、同伴）。
+3. 情绪例外：当前说话人在 close / familiar 层级，且内容涉及告别、一个人、难过等。
+
+最近 20 条消息内已经主动开口 3 次后，只响应点名。沉默是正常状态。
+
+记忆分成四个作用域，互不污染：
+
+| 作用域 | 写入内容 | 读取时机 |
+| --- | --- | --- |
+| Member | 每个群成员的偏好、边界、互动摘要、关系层级 | 该成员发言时优先注入 |
+| Group | 群内梗、最近话题、群级长期决定 | 当前群对话时注入 |
+| Self | bot 自己的经验 | 生成前作策略参考 |
+| Transient | 临时状态，默认 30 分钟过期 | 短窗口内使用 |
+
+关系层级（close / familiar / known / stranger）是 peer × group 的属性。同一个人在群 A 是 close，在群 B 默认仍是 stranger。跨成员检索出的信息会带上来源，例如「（某位群友曾提过）喜欢拍照」，不会伪装成当前说话人说过的话。边界信息（如「不要叫我小三月」）优先级最高，会覆盖任何风格化生成。
+
+## 群聊模拟
+
+`tools/simulate_group.py` 会跑一段完整的「三月七误入摄影群」多角色对话：开场群友闲聊、加入提示、被追问来路、发现扫错群、聊相机、被管理提醒群规、道别。
+
+```bash
+.venv/bin/python tools/simulate_group.py
+.venv/bin/python tools/simulate_group.py --json demo/group_chat.json
+```
+
+每一轮都由该角色的独立提示词生成，三月七的台词经过三道校验：不能冒认被邀请、不能说重复句、语气词不能连用；不合格会自动带反馈重写，最多三次。
+
+`demo/index.html` 是一个静态回放页，读取 `demo/group_chat.json` 按手机聊天气泡逐条播放。启动任意静态服务器指向 `demo/` 即可预览。
+
 ## 部署提示
 
 - `.env` 已被 `.gitignore` 忽略，不要把密钥提交到仓库。
 - 机器人账号建议开启设备锁并单独使用，避免与主号混用。
-- 群聊里默认只在 @ 或「三月七」开头时回复，减少打扰。
+- 群聊默认沉默，只在被点名、兴趣命中或情绪例外时开口，减少打扰。
+- 关系层级用 `MARCH7TH_*_PEERS` 配置，不要靠昵称判断身份。

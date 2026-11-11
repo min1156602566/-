@@ -3,14 +3,14 @@ from __future__ import annotations
 from .corpus import (
     DAILY_EXAMPLES,
     EMOTION_KEYWORDS,
-    Example,
     KNOWLEDGE_ENTRIES,
-    Knowledge,
     MEMORY_PROGRESSION,
     NIGHT_EXAMPLES,
     NIGHT_KEYWORDS,
     STATUS_EXAMPLES,
     STYLE_ANCHORS,
+    Example,
+    Knowledge,
 )
 
 MAX_CORPUS_CHARS = 1100

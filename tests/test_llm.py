@@ -93,3 +93,39 @@ def test_generate_reply_does_not_retry_on_4xx(monkeypatch: pytest.MonkeyPatch) -
     with pytest.raises(LLMError):
         asyncio.run(generate_reply(config, [], "你好"))
     assert calls["count"] == 1
+
+
+def test_payload_labels_group_history_with_speakers() -> None:
+    from march7th_core.llm import _payload
+
+    config = Config(march7th_llm_model="m")
+    payload = _payload(
+        config,
+        [("user", "在吗"), ("assistant", "在呀~"), ("user", "拍了张照")],
+        "发你看看",
+        group=True,
+        speaker="小开拓者",
+        history_speakers=["阿黎", "", "橘猫"],
+    )
+    contents = [message["content"] for message in payload["messages"]]
+    assert "阿黎：在吗" in contents
+    assert "在呀~" in contents
+    assert "橘猫：拍了张照" in contents
+    assert contents[-1] == "小开拓者：发你看看"
+
+
+def test_payload_omits_speaker_labels_for_private_chat() -> None:
+    from march7th_core.llm import _payload
+
+    config = Config(march7th_llm_model="m")
+    payload = _payload(
+        config,
+        [("user", "在吗")],
+        "发你看看",
+        group=False,
+        speaker="开拓者",
+        history_speakers=["开拓者"],
+    )
+    contents = [message["content"] for message in payload["messages"]]
+    assert "在吗" in contents
+    assert contents[-1] == "发你看看"

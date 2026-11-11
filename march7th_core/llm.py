@@ -44,7 +44,18 @@ async def close_client() -> None:
     _client = None
 
 
-def _payload(config: Config, history: list[tuple[str, str]], user_text: str) -> dict:
+def _payload(
+    config: Config,
+    history: list[tuple[str, str]],
+    user_text: str,
+    *,
+    context_block: str = "",
+    group: bool = False,
+    speaker: str = "",
+    history_speakers: list[str] | None = None,
+    temperature: float | None = None,
+    max_tokens: int = 256,
+) -> dict:
     turn_count = sum(1 for role, _ in history if role == "user")
     corpus_block = ""
     if config.march7th_enable_corpus:
@@ -54,16 +65,25 @@ def _payload(config: Config, history: list[tuple[str, str]], user_text: str) -> 
         config.march7th_system_extra,
         corpus_block=corpus_block,
         night_mode=night_mode,
+        context_block=context_block,
+        group=group,
     )
     messages = [{"role": "system", "content": system_prompt}]
-    for role, content in history:
-        messages.append({"role": role, "content": content})
-    messages.append({"role": "user", "content": user_text})
+    for index, (role, content) in enumerate(history):
+        name = ""
+        if history_speakers and index < len(history_speakers):
+            name = history_speakers[index]
+        if group and name and role == "user":
+            messages.append({"role": role, "content": f"{name}：{content}"})
+        else:
+            messages.append({"role": role, "content": content})
+    final = f"{speaker}：{user_text}" if group and speaker else user_text
+    messages.append({"role": "user", "content": final})
     return {
         "model": config.march7th_llm_model,
         "messages": messages,
-        "temperature": config.march7th_temperature,
-        "max_tokens": 256,
+        "temperature": config.march7th_temperature if temperature is None else temperature,
+        "max_tokens": max_tokens,
     }
 
 
@@ -88,7 +108,7 @@ def _extract_content(data: object) -> str:
     return content.strip()
 
 
-async def generate_reply(config: Config, history: list[tuple[str, str]], user_text: str) -> str:
+async def _chat_completion(config: Config, payload: dict) -> str:
     if not config.march7th_llm_api_key:
         raise LLMError("missing api key")
 
@@ -97,7 +117,6 @@ async def generate_reply(config: Config, history: list[tuple[str, str]], user_te
         "Authorization": f"Bearer {config.march7th_llm_api_key}",
         "Content-Type": "application/json",
     }
-    payload = _payload(config, history, user_text)
 
     last_error: Exception | None = None
     for attempt in range(1, MAX_ATTEMPTS + 1):
@@ -124,3 +143,58 @@ async def generate_reply(config: Config, history: list[tuple[str, str]], user_te
             if attempt < MAX_ATTEMPTS:
                 await asyncio.sleep(0.6 * attempt)
     raise LLMError(str(last_error) if last_error else "unknown error")
+
+
+async def generate_reply(
+    config: Config,
+    history: list[tuple[str, str]],
+    user_text: str,
+    *,
+    context_block: str = "",
+    group: bool = False,
+    speaker: str = "",
+    history_speakers: list[str] | None = None,
+    temperature: float | None = None,
+) -> str:
+    payload = _payload(
+        config,
+        history,
+        user_text,
+        context_block=context_block,
+        group=group,
+        speaker=speaker,
+        history_speakers=history_speakers,
+        temperature=temperature,
+    )
+    return await _chat_completion(config, payload)
+
+
+def build_messages_payload(
+    config: Config,
+    messages: list[dict],
+    *,
+    temperature: float | None = None,
+    max_tokens: int = 256,
+) -> dict:
+    return {
+        "model": config.march7th_llm_model,
+        "messages": messages,
+        "temperature": config.march7th_temperature if temperature is None else temperature,
+        "max_tokens": max_tokens,
+    }
+
+
+async def generate_messages(
+    config: Config,
+    messages: list[dict],
+    *,
+    temperature: float | None = None,
+    max_tokens: int = 256,
+) -> str:
+    payload = build_messages_payload(
+        config,
+        messages,
+        temperature=temperature,
+        max_tokens=max_tokens,
+    )
+    return await _chat_completion(config, payload)

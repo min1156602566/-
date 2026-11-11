@@ -82,6 +82,15 @@ def test_split_reply_keeps_short_text_intact() -> None:
     assert split_reply("嘿嘿，我来啦！", 40) == ["嘿嘿，我来啦！"]
 
 
+def test_clean_reply_strips_speaker_prefix() -> None:
+    assert clean_reply("小粉龙：嘿嘿，我来啦！", 300) == "嘿嘿，我来啦！"
+    assert clean_reply("三月七: 好呀好呀~", 300) == "好呀好呀~"
+
+
+def test_clean_reply_keeps_colon_inside_sentence() -> None:
+    assert clean_reply("提醒你：记得带相机哦", 300) == "提醒你：记得带相机哦"
+
+
 def test_clean_reply_strips_emoji() -> None:
     raw = "嘿嘿，今天也很开心呀😊🎉"
     assert clean_reply(raw, 300) == "嘿嘿，今天也很开心呀"
@@ -90,3 +99,37 @@ def test_clean_reply_strips_emoji() -> None:
 def test_system_prompt_always_has_brevity_reminder() -> None:
     prompt = build_system_prompt()
     assert "80 字以内" in prompt
+
+
+def test_persona_documents_self_reference_switch() -> None:
+    prompt = build_system_prompt()
+    assert "「咱」" in prompt
+    assert "「本姑娘」" in prompt
+    assert "认真表达感受" in prompt
+
+
+def test_persona_documents_personality_rules() -> None:
+    prompt = build_system_prompt()
+    assert "吐槽但不刻薄" in prompt
+    assert "逞强和露怯并存" in prompt
+    assert "向前看" in prompt
+    assert "拍照是底层驱动力" in prompt
+
+
+def test_group_prompt_adds_isolation_rules() -> None:
+    prompt = build_system_prompt(group=True)
+    assert "不要把别人的亲近语气借给陌生人" in prompt
+    assert "边界要求优先" in prompt
+
+
+def test_private_prompt_omits_group_rules() -> None:
+    prompt = build_system_prompt(group=False)
+    assert "不要把别人的亲近语气借给陌生人" not in prompt
+
+
+def test_context_block_is_injected_before_extra() -> None:
+    prompt = build_system_prompt(
+        "额外要求A",
+        context_block="- 关系：stranger",
+    )
+    assert prompt.index("关系：stranger") < prompt.index("额外要求A")
