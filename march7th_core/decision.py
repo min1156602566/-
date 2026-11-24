@@ -3,6 +3,7 @@ from __future__ import annotations
 import random
 import re
 from dataclasses import dataclass, field
+from difflib import SequenceMatcher
 from enum import Enum
 
 from .corpus import DAILY_EXAMPLES
@@ -254,6 +255,28 @@ def _has_ellipsis(text: str) -> bool:
     return "…" in text or "..." in text or "。。。" in text
 
 
+def _normalize_for_compare(text: str) -> str:
+    stripped = "".join(ch for ch in text if ch not in "，。！？~～、,.!? \u3000\u2026")
+    return stripped
+
+
+def _is_near_duplicate(text: str, previous: list[str], threshold: float = 0.95) -> bool:
+    current = _normalize_for_compare(text)
+    if len(current) < 3:
+        return False
+    for line in previous:
+        other = _normalize_for_compare(line)
+        if not other:
+            continue
+        if current == other:
+            return True
+        if abs(len(current) - len(other)) > max(len(current), len(other)) // 2:
+            continue
+        if SequenceMatcher(None, current, other).ratio() >= threshold:
+            return True
+    return False
+
+
 def validate_reply(
     reply: str,
     *,
@@ -261,6 +284,7 @@ def validate_reply(
     question_streak: int = 0,
     bravado: bool = False,
     serious: bool = False,
+    recent_replies: list[str] | None = None,
     max_single_chars: int = MAX_SINGLE_CHARS,
     max_total_chars: int = MAX_TOTAL_CHARS,
 ) -> StyleVerdict:
@@ -313,6 +337,9 @@ def validate_reply(
 
     if relationship_tier == "stranger" and _SELF_VULNERABLE_PATTERN.search(text):
         reasons.append("对陌生群友不要说这种自我暴露的脆弱话，换成一句轻的关心")
+
+    if recent_replies and _is_near_duplicate(text, recent_replies):
+        reasons.append("这句和刚才说过的太像了，换个说法")
 
     return StyleVerdict(ok=not reasons, reasons=tuple(reasons), fixed=_soft_fix(text))
 

@@ -176,3 +176,19 @@ def test_typing_delay_uses_config_values() -> None:
 def test_chunk_delay_within_bounds() -> None:
     values = [chunk_delay(rng=random.Random(i), low=0.8, high=2.0) for i in range(20)]
     assert all(0.8 <= value <= 2.0 for value in values)
+
+
+def test_validate_rejects_near_duplicate_reply() -> None:
+    verdict = validate_reply("咱也想去看看~", recent_replies=["咱也想去看看！"])
+    assert not verdict.ok
+    assert any("太像" in reason for reason in verdict.reasons)
+
+
+def test_validate_allows_distinct_reply() -> None:
+    verdict = validate_reply("嘿嘿星空好美呀~", recent_replies=["咱也想去看看！"])
+    assert verdict.ok
+
+
+def test_validate_keeps_negated_line_distinct() -> None:
+    verdict = validate_reply("这个咱拍过", recent_replies=["这个咱没拍过"])
+    assert verdict.ok

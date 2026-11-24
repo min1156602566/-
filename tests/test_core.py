@@ -133,3 +133,12 @@ def test_context_block_is_injected_before_extra() -> None:
         context_block="- 关系：stranger",
     )
     assert prompt.index("关系：stranger") < prompt.index("额外要求A")
+
+
+def test_clean_reply_keeps_time_from_speaker_regex() -> None:
+    assert clean_reply("12:30 出发哦", 300) == "12:30 出发哦"
+
+
+def test_clean_reply_strips_known_speaker_name() -> None:
+    names = {"橘猫不加糖"}
+    assert clean_reply("橘猫不加糖：我也想去看看~", 300, speaker_names=names) == "我也想去看看~"

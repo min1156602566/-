@@ -112,7 +112,30 @@ class RelatedMemory:
     content: str
 
     def as_injection(self) -> str:
-        return f"（{self.source_label}曾提过）{self.content}"
+        label = self.source_label
+        if label.startswith("某位群友（") and label.endswith("）"):
+            name = label[len("某位群友（") : -1]
+            return f"某位群友「{name}」曾提过：{self.content}"
+        return f"{label}曾提过：{self.content}"
+
+
+def _bigrams(text: str) -> set[str]:
+    cleaned = re.sub(r"\s+", "", text)
+    return {cleaned[i : i + 2] for i in range(len(cleaned) - 1)} if len(cleaned) > 1 else set()
+
+
+def _tag_matches(tag: str, keywords: list[str], message: str) -> bool:
+    if not tag:
+        return False
+    if message and tag in message:
+        return True
+    for word in keywords:
+        if not word:
+            continue
+        if word in tag or tag in word:
+            return True
+    haystack = _bigrams(message) | {gram for word in keywords for gram in _bigrams(word)}
+    return bool(haystack & _bigrams(tag))
 
 
 class ScopeMemory:
@@ -212,13 +235,11 @@ class ScopeMemory:
             profile.decisions.append(decision)
 
     def describe_peer(self, group_id: str, peer_id: str) -> str:
-        for (member_group, member_id), profile in self._members.items():
-            if member_group != group_id or member_id == peer_id:
-                continue
-            if profile.expired():
-                continue
-            if profile.display_name:
-                return f"某位群友（{profile.display_name}）"
+        profile = self._members.get((group_id, peer_id))
+        if profile is None or profile.expired():
+            return "某位群友"
+        if profile.display_name:
+            return f"某位群友（{profile.display_name}）"
         return "某位群友"
 
     def search_related_peers(
@@ -227,6 +248,7 @@ class ScopeMemory:
         *,
         exclude: str,
         keywords: list[str],
+        message: str = "",
         limit: int = 2,
     ) -> list[RelatedMemory]:
         hits: list[tuple[int, RelatedMemory]] = []
@@ -235,7 +257,9 @@ class ScopeMemory:
                 continue
             if profile.expired() or not profile.interest_tags:
                 continue
-            matched = [tag for tag in profile.interest_tags if any(word in tag for word in keywords)]
+            matched = [
+                tag for tag in profile.interest_tags if _tag_matches(tag, keywords, message)
+            ]
             if not matched:
                 continue
             label = self.describe_peer(group_id, member_id)
@@ -369,7 +393,12 @@ def build_context(
     member = store.get_member(group_id, sender_id)
     if member is None:
         member = store.ensure_member(group_id, sender_id, tier=relationship_tier)
-    related = store.search_related_peers(group_id, exclude=sender_id, keywords=keywords)
+    related = store.search_related_peers(
+        group_id,
+        exclude=sender_id,
+        keywords=keywords,
+        message=message,
+    )
     return {
         "member_scope": {
             "peer_id": member.peer_id,

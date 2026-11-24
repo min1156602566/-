@@ -220,6 +220,9 @@ async def _generate_checked(
     turns = memory.history(key)
     history = [(turn.role, turn.content) for turn in turns]
     speakers = [turn.speaker for turn in turns]
+    recent_replies = [
+        turn.content for turn in turns if turn.role == "assistant" and turn.content
+    ][-4:]
 
     answer = await generate_reply(
         plugin_config,
@@ -231,7 +234,11 @@ async def _generate_checked(
         history_speakers=speakers,
     )
     reply = fit_reply(
-        clean_reply(answer, plugin_config.march7th_max_reply_chars),
+        clean_reply(
+            answer,
+            plugin_config.march7th_max_reply_chars,
+            speaker_names=(_display_name(event),),
+        ),
         plugin_config.march7th_max_reply_chars,
     )
     if not reply:
@@ -243,6 +250,7 @@ async def _generate_checked(
             reply,
             relationship_tier=tier,
             question_streak=question_streak,
+            recent_replies=recent_replies,
             max_single_chars=plugin_config.march7th_style_max_single_chars,
         )
         if verdict.ok:
@@ -271,7 +279,11 @@ async def _generate_checked(
         except LLMError:
             break
         candidate = fit_reply(
-            clean_reply(answer, plugin_config.march7th_max_reply_chars),
+            clean_reply(
+                answer,
+                plugin_config.march7th_max_reply_chars,
+                speaker_names=(_display_name(event),),
+            ),
             plugin_config.march7th_max_reply_chars,
         )
         if candidate:
@@ -435,7 +447,7 @@ async def _(bot: Bot, event: MessageEvent, matcher: Matcher) -> None:
         return
 
     try:
-        async with memory.lock(group_key):
+        async with memory.lock(_session_key(event)):
             reply, elapsed = await _generate_checked(
                 event,
                 text,
@@ -448,7 +460,7 @@ async def _(bot: Bot, event: MessageEvent, matcher: Matcher) -> None:
         logger.warning("march7th proactive reply failed: {}", exc)
         return
     finally:
-        memory.drop_lock(group_key)
+        memory.drop_lock(_session_key(event))
 
     if not reply:
         return

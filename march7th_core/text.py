@@ -11,7 +11,28 @@ _SPACE_PATTERN = re.compile(r"[ \t\u3000]+")
 _EMPTY_LINES_PATTERN = re.compile(r"\n{3,}")
 _SENTENCE_END = ("。", "！", "？", "…", "~", "～", "!", "?", ".")
 _CODE_LINE_PATTERN = re.compile(r"(?m)^\s{4,}\S.*$")
-_SPEAKER_PREFIX_PATTERN = re.compile(r"^[A-Za-z0-9_·]{1,16}[:：]\s*")
+_SPEAKER_PREFIX_CJK = re.compile(r"^[A-Za-z0-9_·]*[\u4e00-\u9fa5][\u4e00-\u9fa5A-Za-z0-9_·]{0,15}[:：]\s*")
+_SPEAKER_PREFIX_ASCII = re.compile(r"^[A-Za-z][A-Za-z0-9_·]{1,15}[:：]\s*(?=[\u4e00-\u9fa5])")
+_NOT_A_NAME_PREFIXES = (
+    "提醒",
+    "告诉",
+    "跟你",
+    "和你",
+    "问你",
+    "对了",
+    "注意",
+    "记得",
+    "顺便",
+    "其实",
+    "然后",
+    "不过",
+    "所以",
+    "因为",
+    "如果",
+    "要不",
+    "就是说",
+    "意思是",
+)
 _KNOWN_SPEAKER_NAMES = ("三月七", "小三月", "阿七", "三月", "冷面小粉龙", "小粉龙")
 _EMOJI_PATTERN = re.compile(
     "["
@@ -49,20 +70,24 @@ def sanitize_input(text: str, max_chars: int) -> str:
 def strip_speaker_prefix(text: str, names: tuple[str, ...] = ()) -> str:
     """Remove a leading "someone:" label the model sometimes copies from chat logs."""
     cleaned = text.lstrip()
-    for name in tuple(names) + _KNOWN_SPEAKER_NAMES:
+    ordered = tuple(dict.fromkeys(tuple(names) + _KNOWN_SPEAKER_NAMES))
+    for name in ordered:
         if not name:
             continue
         for sep in (":", "："):
             prefix = name + sep
             if cleaned.startswith(prefix):
                 return cleaned[len(prefix) :].lstrip()
-    match = _SPEAKER_PREFIX_PATTERN.match(cleaned)
+    match = _SPEAKER_PREFIX_CJK.match(cleaned)
+    if match and len(cleaned) > match.end() and not cleaned.startswith(_NOT_A_NAME_PREFIXES):
+        return cleaned[match.end() :].lstrip()
+    match = _SPEAKER_PREFIX_ASCII.match(cleaned)
     if match and len(cleaned) > match.end():
         return cleaned[match.end() :].lstrip()
     return cleaned
 
 
-def clean_reply(text: str, max_chars: int) -> str:
+def clean_reply(text: str, max_chars: int, *, speaker_names: tuple[str, ...] = ()) -> str:
     cleaned = strip_cq(text)
     cleaned = _FENCE_PATTERN.sub("", cleaned)
     cleaned = _CODE_LINE_PATTERN.sub("", cleaned)
@@ -70,7 +95,7 @@ def clean_reply(text: str, max_chars: int) -> str:
     cleaned = cleaned.replace("\r", "")
     cleaned = _SPACE_PATTERN.sub(" ", cleaned)
     cleaned = _EMPTY_LINES_PATTERN.sub("\n", cleaned).strip()
-    cleaned = strip_speaker_prefix(cleaned)
+    cleaned = strip_speaker_prefix(cleaned, speaker_names)
     cleaned = _EMOJI_PATTERN.sub("", cleaned)
     cleaned = _SPACE_PATTERN.sub(" ", cleaned)
     cleaned = cleaned.strip('"“”')

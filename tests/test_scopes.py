@@ -226,3 +226,33 @@ def test_topic_boundary_is_separate_from_address_boundary() -> None:
 def test_address_boundary_terms_are_trimmed_and_deduped() -> None:
     decision = decide_write("不要叫我阿七就好", sender_id=OPENER, group_id=GROUP_A)
     assert decision.content == "不要叫：阿七"
+
+
+def test_cross_peer_label_uses_actual_source_name() -> None:
+    store = ScopeMemory()
+    _write(store, "我特别喜欢拍照", sender=NEWCOMER, group=GROUP_A, name="橘猫")
+    _write(store, "我特别喜欢看星星", sender="20003", group=GROUP_A, name="阿黎")
+    context = build_context(
+        store,
+        group_id=GROUP_A,
+        sender_id=OPENER,
+        message="有人喜欢拍照吗",
+        keywords=["拍照"],
+    )
+    block = render_context_block(context)
+    assert "橘猫" in block
+    assert "阿黎" not in block
+
+
+def test_cross_peer_recall_matches_chinese_without_spaces() -> None:
+    store = ScopeMemory()
+    _write(store, "我特别喜欢拍照", sender=NEWCOMER, group=GROUP_A, name="橘猫")
+    context = build_context(
+        store,
+        group_id=GROUP_A,
+        sender_id=OPENER,
+        message="最近谁在拍照呀",
+        keywords=[],
+    )
+    block = render_context_block(context)
+    assert "橘猫" in block
